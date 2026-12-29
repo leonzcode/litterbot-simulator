@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="3D simulator of the LitterBot robot at work on real streets: it drives itself, spots litter, picks it up, and sorts it into four bins.">
+<title>LitterBot simulator</title>
+<link rel="stylesheet" href="style.css?v=13">
+<!-- the same three.js and libraries Earth Drive (/car) loads, at the same addresses, so a real place can be built and drawn by its own code -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "/car/vendor/three/three.module.js?v=54",
+    "three/addons/": "/car/vendor/three/addons/",
+    "three/examples/jsm/": "/car/vendor/three/addons/",
+    "3d-tiles-renderer": "/car/vendor/tiles/index.js?v=54",
+    "3d-tiles-renderer/plugins": "/car/vendor/tiles/index.plugins.js?v=54",
+    "3d-tiles-renderer/three": "/car/vendor/tiles/index.three.js?v=54",
+    "3d-tiles-renderer/core": "/car/vendor/tiles/index.core.js?v=54",
+    "3d-tiles-renderer/three/plugins": "/car/vendor/tiles/index.three-plugins.js?v=54",
+    "3d-tiles-renderer/core/plugins": "/car/vendor/tiles/index.core-plugins.js?v=54",
+    "three-mesh-bvh": "/car/vendor/bvh/three-mesh-bvh.module.js?v=54"
+  }
+}
+</script>
+</head>
+<body>
+<div id="bar">
+  <span class="grp"><b>LitterBot simulator</b></span>
+  <span class="grp">World <button id="realmap" title="Pick a place on Earth">Choose a place…</button> <button id="litter" title="Drop more litter along the route">Scatter litter</button></span>
+  <span class="grp">Speed <button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="5">5×</button><button data-speed="10">10×</button><button data-speed="30">30×</button> <button id="simpause">Freeze</button></span>
+  <span class="grp">View <button data-cam="follow">Follow</button><button data-cam="orbit">Orbit</button><button data-cam="top">Top</button><button data-cam="robot">Robot's eye</button></span>
+  <span class="grp keys">M manual · W A S D drive · E pick · Q claw · Space freeze · drag the bars between panels to resize</span>
+</div>
+<main>
+  <div id="left">
+    <div id="view"></div>
+    <div id="below">
+      <section id="campanel"><h4>LitterBot camera <label><input type="checkbox" id="mask" checked> drivable mask</label></h4><div id="cam"></div>
+        <p class="legend"><i style="background:#3fe08a"></i>confirmed litter <i style="background:#9fd3ff"></i>candidate <i style="background:#ff4d4d"></i>box on nothing <i style="background:#ffd23f"></i>target <i style="background:#33d6ff"></i>planned path <i style="background:rgba(40,230,120,.5)"></i>drivable <i style="background:rgba(255,170,40,.6)"></i>curb</p></section>
+      <section id="sensor"><h4>Sensor map</h4><canvas></canvas></section>
+      <section id="side"><h4>In view: class and confidence</h4><div id="tracks"></div><h4>Log</h4><div id="log"></div></section>
+    </div>
+  </div>
+  <div id="calc"><div class="pbar ptitle">Calculations</div><div id="calcbody"></div></div>
+  <div id="phonecol"><div class="pbar ptitle">LitterBot X app</div><div id="phone" class="phone"></div><div id="worldinfo"></div></div>
+</main>
+<div id="status"></div>
+<!-- the loading screen: what is being loaded, and LitterBot at work in black and white (drawn from the robot's own side,
+     front and top views). Every moving part is its own layer moved only by transform and opacity, so it keeps moving
+     while the page is busy building the street. -->
+<div id="loading"><p id="loadmsg" role="status">Loading…</p>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <g id="lb-body"><path d="M4 62V160Q62 160 92 230H256Q286 160 344 160V122H330L298 46H20Q4 46 4 62Z" fill="#fff" stroke="#111" stroke-width="7" stroke-linejoin="round"/>
+    <path d="M0 80V20Q0 0 20 0H328Q348 0 348 20V120H332L301 48Q299 42 292 42H18Q4 42 0 80Z" fill="#111"/>
+    <path d="M36 -5H98M112 -5H200M214 -5H282" stroke="#111" stroke-width="7"/><path d="M312 22H334V84Z" fill="#fff"/>
+    <rect x="148" y="94" width="82" height="76" rx="9" fill="#fff" stroke="#111" stroke-width="5"/></g>
+  <g id="lb-wheel"><circle r="55" fill="none" stroke="#111" stroke-width="7" stroke-dasharray="8 6.4"/><circle r="51" fill="#111"/><circle r="30" fill="none" stroke="#fff" stroke-width="6" stroke-dasharray="23.6 14.1"/><circle r="8" fill="#fff"/></g>
+  <g id="lb-can"><rect x="-13" y="-42" width="26" height="42" rx="4" fill="#fff" stroke="#111" stroke-width="6"/><path d="M-13 -29H13M-13 -12H13" stroke="#111" stroke-width="5"/></g>
+  <g id="lb-upper" fill="none" stroke-linecap="round"><path d="M189 131H369" stroke="#fff" stroke-width="42"/><path d="M189 131H369" stroke="#111" stroke-width="29"/><circle cx="189" cy="131" r="8" fill="#fff"/></g>
+  <g id="lb-fore" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M369 131H570" stroke="#fff" stroke-width="40"/><path d="M369 131H570" stroke="#111" stroke-width="27"/><circle cx="369" cy="131" r="8" fill="#fff"/><path d="M582 122L600 108L642 114M582 140L600 154L642 148" stroke="#111" stroke-width="10"/></g>
+</defs></svg>
+<div id="lbfilm" aria-hidden="true"><div class="rd go"><div class="road"></div></div><div class="rd stay"><div class="road"></div></div>
+  <div class="sc s1"><div class="ly bob"><svg viewBox="-90 -70 600 370"><use href="#lb-body"/></svg><div class="ly up fold"><svg viewBox="-90 -70 600 370"><use href="#lb-upper"/></svg><div class="ly fo fold"><svg viewBox="-90 -70 600 370"><use href="#lb-fore"/></svg></div></div></div>
+    <div class="ly wh wr"><svg viewBox="-90 -70 600 370"><use href="#lb-wheel" x="32" y="232"/></svg></div><div class="ly wh wf"><svg viewBox="-90 -70 600 370"><use href="#lb-wheel" x="316" y="232"/></svg></div></div>
+  <div class="sc s2"><div class="ly sway"><svg viewBox="-90 -70 600 370"><g transform="translate(168 0)"><rect x="-157" y="177" width="34" height="111" rx="9" fill="#111"/><rect x="149" y="177" width="34" height="111" rx="9" fill="#111"/><path d="M-124 236H-90M149 236H90" stroke="#111" stroke-width="9"/>
+      <rect x="-100" y="120" width="200" height="114" rx="14" fill="#fff" stroke="#111" stroke-width="7"/><path d="M-104 20Q-104 0 -84 0H80Q100 0 100 20L84 122H-88Z" fill="#111"/><path d="M-60 -5H-4M8 -5H60" stroke="#111" stroke-width="7"/>
+      <path d="M100 128H150" stroke="#111" stroke-width="14"/><circle cx="160" cy="128" r="30" fill="#111"/><circle cx="160" cy="128" r="10" fill="#fff"/><rect x="-58" y="34" width="112" height="46" rx="23" fill="#fff"/></g></svg><div class="ly look"><svg viewBox="-90 -70 600 370"><circle cx="166" cy="57" r="15" fill="#111"/></svg></div></div>
+    <div class="ly"><svg viewBox="-90 -70 600 370"><use href="#lb-can" x="-72" y="288"/></svg></div><div class="ly beam"><svg viewBox="-90 -70 600 370"><path d="M112 62L-52 236M112 62L-96 236" stroke="#111" stroke-width="5" stroke-dasharray="13 11" fill="none"/></svg></div>
+    <div class="ly box"><svg viewBox="-90 -70 600 370"><path d="M-106 250V230H-86M-58 230H-38V250M-38 276V296M-106 276V296" stroke="#111" stroke-width="7" fill="none" stroke-linecap="square"/></svg></div></div>
+  <div class="sc s3"><div class="ly"><svg viewBox="-90 -70 600 370"><use href="#lb-body"/><use href="#lb-wheel" x="32" y="232"/><use href="#lb-wheel" x="316" y="232"/></svg></div>
+    <div class="ly canG"><svg viewBox="-90 -70 600 370"><use href="#lb-can" x="401" y="288"/></svg></div>
+    <div class="ly up reach"><svg viewBox="-90 -70 600 370"><use href="#lb-upper"/></svg><div class="ly fo reach"><div class="ly canH"><svg viewBox="-90 -70 600 370"><g transform="translate(636 131) rotate(-70) translate(0 21)"><use href="#lb-can"/></g></svg></div><svg viewBox="-90 -70 600 370"><use href="#lb-fore"/></svg></div></div></div>
+  <div class="sc s4"><div class="ly"><svg viewBox="-90 -70 600 370"><g transform="translate(36 28)"><path d="M10 -14H84M264 -14H338M10 234H84M264 234H338" stroke="#111" stroke-width="28" stroke-linecap="round"/><rect x="0" y="0" width="348" height="220" rx="30" fill="#111"/><rect x="18" y="18" width="92" height="184" rx="14" fill="#fff"/><rect x="122" y="18" width="104" height="184" rx="14" fill="#fff"/><rect x="238" y="18" width="92" height="86" rx="14" fill="#fff"/><rect x="238" y="116" width="92" height="86" rx="14" fill="#fff"/></g></svg></div>
+    <div class="ly d d1"><svg viewBox="-90 -70 600 370"><path d="M100 162Q68 128 100 98Q132 128 100 162ZM100 172V122" fill="#fff" stroke="#111" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/></svg></div>
+    <div class="ly d d2"><svg viewBox="-90 -70 600 370"><g transform="translate(210 160)"><use href="#lb-can"/></g></svg></div>
+    <div class="ly d d3"><svg viewBox="-90 -70 600 370"><path d="M296 74L312 60L330 72L344 66L346 92L334 108L306 110L294 96Z" fill="#fff" stroke="#111" stroke-width="7" stroke-linejoin="round"/><path d="M306 82L320 90L334 82" fill="none" stroke="#111" stroke-width="5" stroke-linecap="round"/></svg></div>
+    <div class="ly d d4"><svg viewBox="-90 -70 600 370"><path d="M306 174Q306 158 321 158Q336 158 336 172Q336 182 321 188V196" fill="none" stroke="#111" stroke-width="9" stroke-linecap="round"/><circle cx="321" cy="212" r="6" fill="#111"/></svg></div></div>
+  <div class="sc s5"><div class="ly"><svg viewBox="-90 -70 600 370"><path d="M400 288V60Q400 38 422 38H464Q486 38 486 60V288Z" fill="#111"/><rect x="416" y="58" width="54" height="70" rx="6" fill="#fff"/><path d="M400 210H376Q352 210 352 186V176" fill="none" stroke="#111" stroke-width="9"/><use href="#lb-body"/><use href="#lb-wheel" x="32" y="232"/><use href="#lb-wheel" x="316" y="232"/></svg><div class="ly up fold"><svg viewBox="-90 -70 600 370"><use href="#lb-upper"/></svg><div class="ly fo fold"><svg viewBox="-90 -70 600 370"><use href="#lb-fore"/></svg></div></div></div>
+    <div class="ly bolt"><svg viewBox="-90 -70 600 370"><path d="M449 64L427 98H441L436 122L459 88H445Z" fill="#111"/></svg></div>
+    <div class="ly"><svg viewBox="-90 -70 600 370"><rect x="112" y="-62" width="124" height="40" rx="8" fill="none" stroke="#111" stroke-width="6"/><path d="M243 -50V-34" stroke="#111" stroke-width="8"/></svg></div><div class="ly fill"><svg viewBox="-90 -70 600 370"><rect x="120" y="-54" width="108" height="24" rx="3" fill="#111"/></svg></div></div>
+</div></div>
+<script type="module" src="js/main.js?v=13"></script>
+</body>
+</html>
